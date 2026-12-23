@@ -1,0 +1,51 @@
+# Gradle files
+.gradle/
+build/
+
+# Local configuration file (sdk path, etc)
+local.properties
+
+# Log/OS Files
+*.log
+.DS_Store
+
+# Android Studio generated files and folders
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+output.json
+
+# IntelliJ
+*.iml
+.idea/
+misc.xml
+deploymentTargetDropDown.xml
+render.experimental.xml
+
+# Keystore files
+*.jks
+*.keystore
+
+# Google Services (e.g. APIs or Firebase)
+google-services.json
+
+# Android Profiling
+*.hprof
+
+# TRAE / PICO local agent state and credentials (contains operation token)
+.trae/
+.kotlin/
+.pico/
+.pico-assets/
+.pico-env.json
+
+# Local submission materials and raw captures (uploaded via Vibe Lab web form)
+store-assets/
+screenshots/
+
+# Local archives
+*.aab
+*.ap_
+*.dmg
+*.zip
