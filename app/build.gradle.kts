@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.snowmanbutler.pa7c3e91b"
+        applicationId = "com.arotoria.christmasbutler"
         minSdk = 35
         targetSdk = 35
         versionCode = 1
