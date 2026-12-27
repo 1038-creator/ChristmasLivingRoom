@@ -51,6 +51,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -69,15 +71,25 @@ private const val TREE_ASSET = "asset://models/handmade/christmas_tree.glb"
 private const val SNOWMAN_ASSET = "asset://models/handmade/snowman.glb"
 private const val GIFT_RED_ASSET = "asset://models/handmade/gift_red.glb"
 private const val GIFT_GOLD_ASSET = "asset://models/handmade/gift_gold.glb"
+private const val REINDEER_ASSET = "asset://models/handmade/reindeer.glb"
+private const val ELF_ASSET = "asset://models/handmade/elf.glb"
+private const val TOY_TRAIN_ASSET = "asset://models/handmade/toy_train.glb"
+private const val TRAIN_TRACK_ASSET = "asset://models/handmade/train_track.glb"
+private const val TREE_SKIRT_ASSET = "asset://models/handmade/tree_skirt.glb"
+private const val GIFT_CLUSTER_ASSET = "asset://models/handmade/gift_cluster.glb"
+private const val GINGERBREAD_RUNNER_ASSET = "asset://models/handmade/gingerbread_runner.glb"
+private const val NIGHT_TOWN_DOME_ASSET = "asset://models/handmade/night_town_dome.glb"
+private const val FAIRY_LIGHTS_ASSET = "asset://models/handmade/fairy_lights.glb"
 
 private const val TREE_SCALE = 1.28f
 private val TREE_POSITION = Vector3(0f, 0f, 0f)
-private val SNOWMAN_POSITION = Vector3(1.18f, 0f, 0.25f)
-private val CRATE_POSITION = Vector3(-0.88f, 0f, 0.35f)
-private val GOLD_GIFT_POSITION = Vector3(-0.44f, 0f, 0.55f)
+private val SNOWMAN_POSITION = Vector3(1.78f, 0f, 0.72f)
+private const val SNOWMAN_YAW = -24f
+private val CRATE_POSITION = Vector3(-0.44f, 0f, 0.34f)
+private val GOLD_GIFT_POSITION = Vector3(-0.26f, 0f, 0.48f)
 private val TRAY_POSITION = Vector3(-1.18f, 0f, 0.92f)
 private val PANEL_POSITION = Vector3(-0.92f, 1.15f, 0.58f)
-private val BUBBLE_POSITION = Vector3(1.10f, 1.48f, -1.65f)
+private val BUBBLE_POSITION = Vector3(0.0f, 1.48f, -1.35f)
 
 private val TREE_TOP = Vector3(0f, 1.65f, 0.0f)
 private const val DECORATION_COUNT = 6
@@ -170,6 +182,7 @@ internal class ChristmasWorld(
     private val propsAnchor: Entity,
     private val bubbleAnchor: Entity,
     private val keyLightEntity: Entity?,
+    private val treeCoreLightEntity: Entity? = null,
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -244,6 +257,7 @@ internal class ChristmasWorld(
         val kind: String,
         val basePos: Vector3,
         val baseScale: Float,
+        val baseYaw: Float = 0f,
         var angle: Float = 0f,
         var vel: Float = 0f,
         val phaseOffset: Float = 0f,
@@ -260,8 +274,8 @@ internal class ChristmasWorld(
     private data class FairyBulbRig(
         val bulb: Entity,
         val bulbMat: UnlitMaterial,
-        val halo: Entity,
-        val haloMat: UnlitMaterial,
+        val halo: Entity? = null,
+        val haloMat: UnlitMaterial? = null,
         val baseScale: Float,
         var baseColor: Color4,
         val warmColor: Color4,
@@ -271,8 +285,68 @@ internal class ChristmasWorld(
         var lastDim: Float = -1f,
     )
 
+    private val fairyPaletteMats = mutableListOf<UnlitMaterial>()
+
     private val fairyRigs = mutableListOf<FairyBulbRig>()
     val lightsColorful = mutableStateOf(true)
+
+    private data class ReindeerRig(
+        val root: Entity,
+        val model: Entity,
+        val body: Entity?,
+        val head: Entity?,
+        val legFL: Entity?,
+        val legFR: Entity?,
+        val legBL: Entity?,
+        val legBR: Entity?,
+        var posX: Float,
+        var posZ: Float,
+        var targetX: Float,
+        var targetZ: Float,
+        var yawDeg: Float,
+        var pauseSec: Float,
+        val moveSpeed: Float,
+        val phase: Float,
+        val scale: Float,
+    )
+
+    private data class ElfRig(
+        val root: Entity,
+        val model: Entity,
+        val torso: Entity?,
+        val head: Entity?,
+        val armL: Entity?,
+        val armR: Entity?,
+        val legL: Entity?,
+        val legR: Entity?,
+        var posX: Float,
+        var posZ: Float,
+        var targetX: Float,
+        var targetZ: Float,
+        var yawDeg: Float,
+        var pauseSec: Float,
+        val moveSpeed: Float,
+        val phase: Float,
+        val scale: Float,
+    )
+
+    private val reindeerRigs = mutableListOf<ReindeerRig>()
+    private val elfRigs = mutableListOf<ElfRig>()
+    private val gingerbreadRigs = mutableListOf<ElfRig>()
+    private var toyTrainEntity: Entity? = null
+    private var trainTrackEntity: Entity? = null
+    private var treeSkirtEntity: Entity? = null
+    private val giftClusterEntities = mutableListOf<Entity>()
+    private var nightTownDome: Entity? = null
+    private var fairyLightsGroupEntity: Entity? = null
+    private var fairyColorGroups: List<Entity> = emptyList()
+    val magicStage = mutableStateOf(0)
+    val showWaveGuide = mutableStateOf(true)
+    val nightTownMode = mutableStateOf(false)
+    private var lastSkyWaveMs = 0L
+    private var fireflyEmitter: Entity? = null
+    private var revealJob: Job? = null
+    private val autoRevealOrnaments = mutableListOf<Entity>()
     private val fairyWireSpans = mutableListOf<List<Entity>>()
     private val fairyPointLights = mutableListOf<Entity>()
     private val treeAmbientLights = mutableListOf<Entity>()
@@ -280,6 +354,7 @@ internal class ChristmasWorld(
     private var snapPreviewEntity: Entity? = null
     val storageTray = Entity()
     val miracleCardEntity = Entity()
+    private var miracleCardDismissed = false
     val menuOrbEntity = Entity()
     val panelDragBar = Entity()
     val panelCloseBtn = Entity()
@@ -384,42 +459,35 @@ internal class ChristmasWorld(
         createEyelids()
         initTts()
         spawnCameraTracker()
-        spawnPanelWindowChrome()
-        setPanelChromeVisible(true)
-        spawnHandTrails()
-        startHandTrackingLoop()
-        startSnowmanIdle()
         startMusicBoxLoop()
-        startOrnamentPhysicsLoop()
         spawnSnapPreview()
-        spawnTreeBaseDetails()
-        spawnFloorContactShadows()
-        spawnFloorGobo()
-        spawnGuideRings()
-        trayGuideRing?.enabled = false
-        trayHintIcon?.enabled = false
-        spawnMiracleGreetingCard()
-        spawnMiracleGodRays()
-        startGuideRingLoop()
         spawnSnow()
+        spawnMiracleGreetingCard()
         spawnMiracleStardust()
-        spawnStars()
-        spawnFairyLight()
+        spawnHandMagicTrails()
+        spawnWonderlandCast()
+        startHandTrackingLoop()
         if (showcaseMode) {
-            spawnShowcaseDecorations()
-            setWeatherEnabled(true)
-            setPanelOpen(true)
-            installFairyLights()
             scope.launch {
-                delay(2600)
-                unboxGift(goldGift, isRed = false)
+                delay(1000)
+                magicStage.value = 5
+                playGrandRevealShow()
+                setMusicBoxRunning(true)
+                setWeatherEnabled(true)
+                revealGiftEntities()
+                revealRunnerCast()
+                setNightTownMode(true)
             }
         } else if (smokeTestMode) {
             runSmokeTest()
         } else {
-            // Live room ambiance on startup: gentle falling snow + full 3-minute Christmas BGM
-            setWeatherEnabled(true)
-            setMusicBoxRunning(true)
+            // Bare Act 0 startup: only bare Christmas tree + Snowman Butler in pure MR
+            status.value = "👋 挥挥手开启第 1 个圣诞魔法：雪人唱歌！"
+            showBlessing("👋 挥挥手，施展第 1 个圣诞魔法吧！")
+            scope.launch {
+                delay(450)
+                recenterInFrontOfUser()
+            }
         }
     }
 
@@ -514,6 +582,7 @@ internal class ChristmasWorld(
 
     fun dismissMiracleCard() {
         if (!miracleCardEntity.enabled) return
+        miracleCardDismissed = true
         scope.launch {
             animateSmooth(0.35f) { p, _ ->
                 miracleCardMat?.setOpacity((1f - p) * 0.96f)
@@ -572,11 +641,18 @@ internal class ChristmasWorld(
     }
 
     fun recenterInFrontOfUser() {
-        val cam = cameraTracker?.components?.get<TransformComponent>()?.position
+        val camTr = cameraTracker?.components?.get<TransformComponent>()
+        val cam = camTr?.position
             ?.takeIf { it.x != 0f || it.y != 0f || it.z != 0f }
             ?: Vector3(0f, 1.35f, 0f)
-        sceneOffset = Vector3(cam.x, 0f, (cam.z - 1.85f).coerceIn(-3.5f, -0.7f))
+        val yawDeg = camTr?.eulerAngles?.yaw ?: 0f
+        val yawRad = Math.toRadians(yawDeg.toDouble())
+        val fx = -sin(yawRad).toFloat()
+        val fz = -cos(yawRad).toFloat()
+        sceneOffset = Vector3(cam.x + fx * 1.95f, 0f, cam.z + fz * 1.95f)
+        sceneYawDeg = Math.toDegrees(atan2((cam.x - sceneOffset.x).toDouble(), (cam.z - sceneOffset.z).toDouble())).toFloat()
         applySceneStageTransform()
+        Log.i(TAG, "recenterInFrontOfUser cam=$cam yaw=$yawDeg -> offset=$sceneOffset sceneYaw=$sceneYawDeg")
         status.value = "📍 已把圣诞树和雪人移到你正前方舒服的位置！"
     }
 
@@ -602,11 +678,11 @@ internal class ChristmasWorld(
         val fz = -cos(yawRad).toFloat()
         val targetPos = Vector3(
             cam.x + fx * 0.65f,
-            (cam.y - 0.12f).coerceIn(0.80f, 1.55f),
+            (cam.y - 0.22f).coerceIn(0.75f, 1.45f),
             cam.z + fz * 0.65f,
         )
         val faceYaw = Math.toDegrees(atan2((cam.x - targetPos.x).toDouble(), (cam.z - targetPos.z).toDouble())).toFloat()
-        place(propsAnchor, targetPos, EulerAngles(yaw = faceYaw), Vector3(1.18f, 1.18f, 1.18f))
+        place(propsAnchor, targetPos, EulerAngles(yaw = faceYaw), Vector3(1.0f, 1.0f, 1.0f))
         photoMode.value = false
         setPanelChromeVisible(true)
         setPanelOpen(true)
@@ -635,7 +711,7 @@ internal class ChristmasWorld(
             ?.takeIf { it.x != 0f || it.y != 0f || it.z != 0f }
             ?: Vector3(0f, 1.35f, 0f)
         val faceYaw = Math.toDegrees(atan2((cam.x - newPos.x).toDouble(), (cam.z - newPos.z).toDouble())).toFloat()
-        place(propsAnchor, newPos, EulerAngles(yaw = faceYaw), Vector3(1.18f, 1.18f, 1.18f))
+        place(propsAnchor, newPos, EulerAngles(yaw = faceYaw), Vector3(1.0f, 1.0f, 1.0f))
     }
 
     fun onHostBackgrounded() {
@@ -648,19 +724,295 @@ internal class ChristmasWorld(
         Log.i(TAG, "onHostBackgrounded: all audio stopped")
     }
 
-    fun decorateQuickBatch() {
-        val batch = listOf(
-            DECORATIONS[0], // bauble
-            DECORATIONS[1], // bells
-            HIDDEN_GINGERBREAD_SPEC,
-            HIDDEN_CANDY_CANE_SPEC,
-            DECORATIONS[5], // snowflake
-            DECORATIONS[4], // star
+    fun playGrandRevealShow() {
+        revealJob?.cancel()
+        revealJob = scope.launch {
+            status.value = "✨ 圣诞奇幻乐园开演！点亮彩灯与礼物…"
+            // Clear previous reveal ornaments
+            autoRevealOrnaments.forEach { it.removeFromParent() }
+            autoRevealOrnaments.clear()
+            hung.clear()
+            hungIds.clear()
+            occupiedSlots.clear()
+            ornamentRigs.clear()
+
+            // 1. Attach 2-draw-call bokeh fairy lights GLB (tiny warm LED cores + glow_halo starbursts)
+            if (fairyLightsGroupEntity == null) {
+                loadModel(FAIRY_LIGHTS_ASSET)?.let { lightsModel ->
+                    (treeFoliage ?: tree).addChild(lightsModel)
+                    fairyLightsGroupEntity = lightsModel
+                    fairyColorGroups = listOfNotNull(
+                        lightsModel.findEntity("Bokeh_Gold"),
+                        lightsModel.findEntity("Bokeh_Red"),
+                        lightsModel.findEntity("Bokeh_Emerald"),
+                        lightsModel.findEntity("Bokeh_IceBlue"),
+                    )
+                }
+            }
+            fairyLightsGroupEntity?.enabled = true
+            lightsInstalled.value = true
+            lightsBreathJob?.cancel()
+            audioSynth.playPlaceChime(scope)
+
+            // 2. Pop in 20 balanced 360° ornaments (14 shared-mesh PBR glass baubles + 6 lightweight GLBs)
+            val revealSlots = ArrayList<Vector3>(20)
+            val tiers = listOf(
+                Triple(0.44f, 0.59f, 6),
+                Triple(0.72f, 0.47f, 6),
+                Triple(1.02f, 0.34f, 5),
+                Triple(1.28f, 0.21f, 3),
+            )
+            for ((tierIdx, tier) in tiers.withIndex()) {
+                val (ty, tr, count) = tier
+                for (j in 0 until count) {
+                    val ang = (j.toFloat() / count + tierIdx * 0.12f) * 2f * PI.toFloat()
+                    val yJit = ty + ((j % 3) - 1) * 0.030f
+                    revealSlots.add(Vector3(tr * cos(ang), yJit, tr * sin(ang)))
+                }
+            }
+            val parentTree = treeFoliage ?: tree
+            val baubleMesh = MeshResource.createSphere(0.034f)
+            val capMesh = MeshResource.createCylinder(0.012f, 0.012f)
+            val capMat = PhysicallyBasedMaterial.create().apply {
+                setBaseColor(Color4(0.95f, 0.78f, 0.25f, 1f))
+                setMetallic(0.90f)
+                setRoughness(0.20f)
+            }
+            val glassMats = listOf(
+                PhysicallyBasedMaterial.create().apply {
+                    setBaseColor(Color4(0.86f, 0.08f, 0.10f, 1f))
+                    setMetallic(0.55f)
+                    setRoughness(0.14f)
+                },
+                PhysicallyBasedMaterial.create().apply {
+                    setBaseColor(Color4(0.96f, 0.76f, 0.22f, 1f))
+                    setMetallic(0.88f)
+                    setRoughness(0.16f)
+                },
+                PhysicallyBasedMaterial.create().apply {
+                    setBaseColor(Color4(0.10f, 0.58f, 0.24f, 1f))
+                    setMetallic(0.55f)
+                    setRoughness(0.16f)
+                },
+                PhysicallyBasedMaterial.create().apply {
+                    setBaseColor(Color4(0.82f, 0.90f, 0.98f, 1f))
+                    setMetallic(0.92f)
+                    setRoughness(0.14f)
+                },
+            )
+            val glbSpecs = listOf(
+                DECORATIONS[1], // bells
+                HIDDEN_CANDY_CANE_SPEC,
+                DECORATIONS[5], // snowflake
+                HIDDEN_GINGERBREAD_SPEC,
+            )
+            val glbIndices = setOf(0, 3, 7, 10, 14, 17)
+            val preloadedGlbs = coroutineScope {
+                glbIndices.mapIndexed { order, slotIdx ->
+                    val spec = glbSpecs[order % glbSpecs.size]
+                    slotIdx to async { spec to loadModel(spec.asset) }
+                }.associate { (slotIdx, def) -> slotIdx to def.await() }
+            }
+            for ((idx, slot) in revealSlots.withIndex()) {
+                val targetYaw = (atan2(slot.x, slot.z) * 180.0 / PI).toFloat()
+                val holder = Entity()
+                var kind = "bauble_red"
+                var itemScale = (0.85f + (idx % 3) * 0.14f) / TREE_SCALE
+                if (idx in glbIndices) {
+                    val pair = preloadedGlbs[idx]
+                    val loaded = pair?.second ?: continue
+                    val spec = pair.first
+                    kind = spec.id
+                    itemScale = spec.scale / TREE_SCALE
+                    holder.addChild(loaded)
+                    place(holder, slot, EulerAngles(yaw = targetYaw), Vector3(itemScale, itemScale, itemScale))
+                } else {
+                    val bMat = glassMats[idx % glassMats.size]
+                    val sphere = Entity()
+                    sphere.components.set(ModelComponent(baubleMesh, bMat))
+                    val cap = Entity()
+                    place(cap, Vector3(0f, 0.036f, 0f))
+                    cap.components.set(ModelComponent(capMesh, capMat))
+                    holder.addChild(sphere)
+                    holder.addChild(cap)
+                    place(holder, slot, EulerAngles(yaw = targetYaw), Vector3(itemScale, itemScale, itemScale))
+                }
+                parentTree.addChild(holder)
+                autoRevealOrnaments.add(holder)
+                ornamentRigs.add(
+                    OrnamentRig(
+                        entity = holder,
+                        kind = kind,
+                        basePos = slot,
+                        baseScale = itemScale,
+                        baseYaw = targetYaw,
+                        phaseOffset = idx * 0.72f,
+                    ),
+                )
+                if (idx % 5 == 0) {
+                    audioSynth.playPlaceChime(scope)
+                }
+                delay(40)
+            }
+
+            // 3. Crown the tree with the glowing Tree-Top Star + God Rays + Stardust fountain
+            val starLoaded = loadModel(DECORATIONS[4].asset)
+            if (starLoaded != null) {
+                val starHolder = Entity()
+                starHolder.addChild(starLoaded)
+                val starScale = DECORATIONS[4].scale / TREE_SCALE
+                place(starHolder, TREE_TOP, EulerAngles(), Vector3(0.1f, 0.1f, 0.1f))
+                parentTree.addChild(starHolder)
+                autoRevealOrnaments.add(starHolder)
+                starEntity = starHolder
+                animateSmooth(0.45f) { p, _ ->
+                    val s = starScale * (0.2f + 0.95f * sin(p * PI * 0.65).toFloat())
+                    starHolder.components.get<TransformComponent>()?.scaleVector = Vector3(s, s, s)
+                }
+                place(starHolder, TREE_TOP, EulerAngles(), Vector3(starScale, starScale, starScale))
+            }
+            audioSynth.playMiracleChime(scope)
+            triggerTreeRustle()
+            miracleGodRaysGroup?.enabled = true
+            miracleRayMats.forEach { it.setOpacity(0.16f) }
+            miracleStardustEmitter?.components?.get<ParticleComponent>()?.isEmitting = true
+            fireflyEmitter?.components?.get<ParticleComponent>()?.isEmitting = true
+            wishStars.value = List(5) { true }
+            wishCount.value = 5
+            isCompleted.value = true
+            cheerForGift()
+            status.value = "🌟 圣诞奇幻乐园已全部点亮！小火车、驯鹿与小精灵正在巡游中 ✨"
+        }
+    }
+
+    fun decorateQuickBatch() = playGrandRevealShow()
+
+    fun setNightTownMode(enabled: Boolean) {
+        nightTownMode.value = enabled
+        nightTownDome?.enabled = enabled
+        if (enabled) {
+            keyLightEntity?.components?.get<DirectionalLightComponent>()?.apply {
+                color = Color4(0.58f, 0.70f, 1.0f, 1f)
+                intensity = 560f
+            }
+            treeCoreLightEntity?.components?.get<PointLightComponent>()?.intensity = 1380f
+            miracleStardustEmitter?.components?.get<ParticleComponent>()?.isEmitting = true
+            if (!miracleCardDismissed) {
+                miracleCardEntity.enabled = true
+                scope.launch {
+                    animateSmooth(0.55f) { p, _ ->
+                        if (!nightTownMode.value || miracleCardDismissed) return@animateSmooth
+                        val ease = 1f - (1f - p) * (1f - p)
+                        miracleCardMat?.setOpacity(0.96f * ease)
+                        val sc = 0.85f + 0.15f * ease
+                        miracleCardEntity.components.get<TransformComponent>()?.scaleVector = Vector3(sc, sc, sc)
+                    }
+                }
+            }
+            status.value = "🌃 已进入黑夜圣诞小镇！向天空挥手可随时切回 MR"
+            showBlessing("🌃 欢迎来到黑夜中的圣诞小镇！向天空挥手切回 MR ✨")
+        } else {
+            keyLightEntity?.components?.get<DirectionalLightComponent>()?.apply {
+                color = Color4(1.0f, 0.90f, 0.76f, 1f)
+                intensity = 1380f
+            }
+            treeCoreLightEntity?.components?.get<PointLightComponent>()?.intensity = 980f
+            if (!miracleActive.value) {
+                miracleStardustEmitter?.components?.get<ParticleComponent>()?.isEmitting = false
+            }
+            miracleCardEntity.enabled = false
+            miracleCardMat?.setOpacity(0f)
+            status.value = "🏠 已回到 MR 圣诞客厅！向天空挥手可进入圣诞小镇"
+            showBlessing("🏠 已切换回 MR 客厅模式！向天空挥手进入圣诞小镇 🎄")
+        }
+    }
+
+    fun toggleNightTownMode() = setNightTownMode(!nightTownMode.value)
+
+    private fun revealGiftEntities() {
+        treeSkirtEntity?.enabled = true
+        giftClusterEntities.forEach { it.enabled = true }
+        crate.enabled = true
+        goldGift.enabled = true
+    }
+
+    private fun playLoopedAnimation(root: Entity, model: Entity, label: String): Boolean {
+        val candidates = listOfNotNull(
+            model,
+            root,
+            model.findEntity("Reindeer_Armature"),
+            model.findEntity("Elf_Armature"),
+            model.findEntity("Ginger_Armature"),
+            model.findEntity("${label}_Armature"),
         )
-        scope.launch {
-            batch.forEach { spec ->
-                takeDecoration(spec, hangImmediately = true)
-                delay(140)
+        val target = candidates.firstOrNull { it.getAnimationResources().isNotEmpty() }
+        if (target == null) {
+            Log.w(TAG, "playLoopedAnimation($label): no AnimationResource found")
+            return false
+        }
+        val anim = target.getAnimationResources().first()
+        target.playAnimation(anim.repeat(100000))
+        Log.i(TAG, "playLoopedAnimation($label): started anim=${anim.getName()}")
+        return true
+    }
+
+    private fun revealRunnerCast() {
+        trainTrackEntity?.enabled = true
+        toyTrainEntity?.enabled = true
+        reindeerRigs.forEach {
+            it.root.enabled = true
+            playLoopedAnimation(it.root, it.model, "reindeer")
+        }
+        elfRigs.forEach {
+            it.root.enabled = true
+            playLoopedAnimation(it.root, it.model, "elf")
+        }
+        gingerbreadRigs.forEach {
+            it.root.enabled = true
+            playLoopedAnimation(it.root, it.model, "gingerbread")
+        }
+    }
+
+    fun advanceMagicStage() {
+        val next = (magicStage.value + 1).coerceAtMost(5)
+        if (next == magicStage.value && next >= 5) {
+            toggleNightTownMode()
+            return
+        }
+        magicStage.value = next
+        if (next >= 1 && showWaveGuide.value) {
+            showWaveGuide.value = false
+            bubbleAnchor.enabled = false
+        }
+        when (next) {
+            1 -> {
+                singFunnyJingleBells()
+                status.value = "⛄ 魔法 1/5：雪人管家开唱啦！再挥手装饰圣诞树"
+                showBlessing("⛄ 雪人管家开唱啦！再挥挥手装饰圣诞树 🎄")
+            }
+            2 -> {
+                setMusicBoxRunning(true)
+                playGrandRevealShow()
+                status.value = "🎄 魔法 2/5：圣诞树装饰点亮并播放音乐！再挥手变出礼物"
+                showBlessing("🎄 圣诞树华丽点亮！再挥挥手变出圣诞礼物 🎁")
+            }
+            3 -> {
+                revealGiftEntities()
+                audioSynth.playPlaceChime(scope)
+                status.value = "🎁 魔法 3/5：丝绒树裙与礼物登场！再挥手召唤小伙伴们"
+                showBlessing("🎁 豪华圣诞礼物登场！再挥挥手召唤小伙伴 🦌")
+            }
+            4 -> {
+                revealRunnerCast()
+                audioSynth.playPlaceChime(scope)
+                status.value = "🚂 魔法 4/5：小火车与小伙伴们满地撒欢啦！向天空挥手进小镇"
+                showBlessing("🚂 小驯鹿、小精灵和姜饼人来啦！向天空挥手进入圣诞小镇 🌃")
+            }
+            5 -> {
+                setWeatherEnabled(true)
+                setNightTownMode(true)
+                audioSynth.playMiracleChime(scope)
+                status.value = "🌃 魔法 5/5：进入黑夜圣诞小镇！向天空挥手可来回切换 MR"
             }
         }
     }
@@ -720,8 +1072,8 @@ internal class ChristmasWorld(
                         val boost = (1f - kotlin.math.abs(tNorm - wavePos) * 6f).coerceIn(0f, 1f)
                         val sc = rig.baseScale * (1f + 0.65f * boost)
                         rig.bulb.components.get<TransformComponent>()?.scaleVector = Vector3(sc, sc, sc)
-                        rig.halo.components.get<TransformComponent>()?.scaleVector = Vector3(sc * 1.15f, sc * 1.15f, sc * 1.15f)
-                        rig.haloMat.setOpacity(0.22f + 0.55f * boost)
+                        rig.halo?.components?.get<TransformComponent>()?.scaleVector = Vector3(sc * 1.15f, sc * 1.15f, sc * 1.15f)
+                        rig.haloMat?.setOpacity(0.22f + 0.55f * boost)
                     }
                 }
             }
@@ -746,8 +1098,8 @@ internal class ChristmasWorld(
                 fairyRigs.forEachIndexed { idx, rig ->
                     val phase = 0.5f + 0.5f * sin(t * 5.2f + idx * 0.45f)
                     val sc = rig.baseScale * (0.90f + 0.55f * phase)
-                    rig.halo.components.get<TransformComponent>()?.scaleVector = Vector3(sc, sc, sc)
-                    rig.haloMat.setOpacity(0.28f + 0.36f * phase)
+                    rig.halo?.components?.get<TransformComponent>()?.scaleVector = Vector3(sc, sc, sc)
+                    rig.haloMat?.setOpacity(0.28f + 0.36f * phase)
                 }
                 starEntity?.components?.get<TransformComponent>()?.let { tc ->
                     val s = 0.95f * (1f + 0.14f * beat)
@@ -807,46 +1159,25 @@ internal class ChristmasWorld(
 
     fun installFairyLights() {
         if (lightsInstalled.value) return
-        ensureFairyLightsPrepared()
         lightsInstalled.value = true
         lightsInstallJob?.cancel()
-        lightsBreathJob?.cancel()
-        status.value = "✨ 正在沿螺旋路径逐段铺设彩灯…"
         lightsInstallJob = scope.launch {
-            treeAmbientLights.forEach { light ->
-                light.enabled = true
-                light.components.get<PointLightComponent>()?.intensity = 0f
+            if (fairyLightsGroupEntity == null) {
+                loadModel(FAIRY_LIGHTS_ASSET)?.let { lightsModel ->
+                    (treeFoliage ?: tree).addChild(lightsModel)
+                    fairyLightsGroupEntity = lightsModel
+                    fairyColorGroups = listOfNotNull(
+                        lightsModel.findEntity("Bokeh_Gold"),
+                        lightsModel.findEntity("Bokeh_Red"),
+                        lightsModel.findEntity("Bokeh_Emerald"),
+                        lightsModel.findEntity("Bokeh_IceBlue"),
+                    )
+                }
             }
-            val total = fairyRigs.size
-            val stepMs = (1200L / total.coerceAtLeast(1)).coerceAtLeast(18L)
-            for (i in 0 until total) {
-                if (i - 1 in fairyWireSpans.indices) {
-                    fairyWireSpans[i - 1].forEach { it.enabled = true }
-                }
-                val rig = fairyRigs[i]
-                rig.bulb.enabled = true
-                rig.bulb.components.get<TransformComponent>()?.scaleVector =
-                    Vector3(rig.baseScale * 1.35f, rig.baseScale * 1.35f, rig.baseScale * 1.35f)
-                rig.halo.enabled = true
-                val prog = (i + 1).toFloat() / total.coerceAtLeast(1)
-                treeAmbientLights.forEach { light ->
-                    light.components.get<PointLightComponent>()?.intensity = 420f * prog
-                }
-                if (i % 5 == 0) {
-                    audioSynth.playPlaceChime(scope)
-                }
-                if (i == total / 3 && fairyPointLights.size > 0) fairyPointLights[0].enabled = true
-                if (i == (total * 2) / 3 && fairyPointLights.size > 1) fairyPointLights[1].enabled = true
-                if (i == total - 1 && fairyPointLights.size > 2) fairyPointLights[2].enabled = true
-                delay(stepMs)
-                rig.bulb.components.get<TransformComponent>()?.scaleVector =
-                    Vector3(rig.baseScale, rig.baseScale, rig.baseScale)
-            }
-            triggerTreeLightRipple()
-            delay(1850)
-            startFairyLightsBreathing()
+            fairyLightsGroupEntity?.enabled = true
+            audioSynth.playPlaceChime(scope)
             musicGuideRing?.enabled = false
-            earnWishStar(0, "✨ 完成暖金螺旋灯带铺设")
+            earnWishStar(0, "✨ 完成暖金星芒灯带铺设")
         }
     }
 
@@ -855,22 +1186,8 @@ internal class ChristmasWorld(
         lightsInstallJob?.cancel()
         lightsBreathJob?.cancel()
         lightRippleJob?.cancel()
-        scope.launch {
-            for (i in fairyRigs.indices.reversed()) {
-                fairyRigs[i].bulb.enabled = false
-                fairyRigs[i].halo.enabled = false
-                if (i - 1 in fairyWireSpans.indices) {
-                    fairyWireSpans[i - 1].forEach { it.enabled = false }
-                }
-                delay(14)
-            }
-            fairyPointLights.forEach { it.enabled = false }
-            treeAmbientLights.forEach { light ->
-                light.components.get<PointLightComponent>()?.intensity = 0f
-                light.enabled = false
-            }
-            status.value = "已收起螺旋灯带"
-        }
+        fairyLightsGroupEntity?.enabled = false
+        status.value = "已收起螺旋灯带"
     }
 
     private fun startFairyLightsBreathing() {
@@ -885,41 +1202,29 @@ internal class ChristmasWorld(
                 t += dt
                 val colorful = lightsColorful.value
                 val musicOn = musicBoxRunning.value
-                // Light show follows the music tempo (~120 BPM) while the tree spins; free twinkle otherwise
                 val beatHz = if (musicOn) 2.0f else 2.2f
                 val chaseStep = (t * beatHz).toInt() % 3
-                val beatPulse = if (musicOn) 0.20f * (0.5f + 0.5f * sin(t * beatHz * 2f * PI.toFloat())) else 0f
-                fairyRigs.forEachIndexed { idx, rig ->
-                    val wave = 0.5f + 0.5f * sin(t * rig.speed + rig.phase)
+                val beatPulse = if (musicOn) 0.18f * (0.5f + 0.5f * sin(t * beatHz * 2f * PI.toFloat())) else 0f
+                // Only 8 shared materials updated at 10Hz => near-zero CPU/JNI overhead!
+                fairyPaletteMats.forEachIndexed { idx, mat ->
+                    val base = if (colorful) FAIRY_PALETTE[idx % FAIRY_PALETTE.size] else Color4(1.0f, 0.85f, 0.48f, 1f)
+                    val wave = 0.5f + 0.5f * sin(t * (2.4f + idx * 0.35f) + idx * 0.85f)
                     val dim = if (colorful) {
-                        // Twinkle: sharp per-bulb flicker plus a 3-phase chase so colors dance like a real string light
-                        val sharp = wave * wave
-                        val chase = if (idx % 3 == chaseStep) 0.35f else 0f
-                        (0.18f + 0.62f * sharp + chase + beatPulse).coerceIn(0.12f, 1f)
+                        val chase = if (idx % 3 == chaseStep) 0.32f else 0f
+                        (0.24f + 0.56f * wave * wave + chase + beatPulse).coerceIn(0.18f, 1f)
                     } else {
-                        (0.68f + 0.32f * wave + beatPulse).coerceIn(0.1f, 1f)
+                        (0.72f + 0.28f * wave + beatPulse).coerceIn(0.2f, 1f)
                     }
-                    if (kotlin.math.abs(dim - rig.lastDim) > 0.04f) {
-                        rig.lastDim = dim
-                        rig.bulbMat.setBaseColor(
-                            Color4(
-                                (rig.baseColor.red * dim).coerceIn(0f, 1f),
-                                (rig.baseColor.green * dim).coerceIn(0f, 1f),
-                                (rig.baseColor.blue * dim).coerceIn(0f, 1f),
-                                1f,
-                            ),
-                        )
-                        if (!miracleActive.value) {
-                            rig.haloMat.setOpacity(0.10f + 0.30f * dim)
-                        }
-                    }
+                    mat.setBaseColor(
+                        Color4(
+                            (base.red * dim).coerceIn(0f, 1f),
+                            (base.green * dim).coerceIn(0f, 1f),
+                            (base.blue * dim).coerceIn(0f, 1f),
+                            1f,
+                        ),
+                    )
                 }
-                val ambientWave = 0.5f + 0.5f * sin(t * 1.7f)
-                treeAmbientLights.forEachIndexed { idx, light ->
-                    val phaseWave = 0.5f + 0.5f * sin(t * 1.7f + idx * 1.4f)
-                    light.components.get<PointLightComponent>()?.intensity = 320f + 110f * ((ambientWave + phaseWave) * 0.5f)
-                }
-                delay(90)
+                delay(100)
             }
         }
     }
@@ -941,11 +1246,9 @@ internal class ChristmasWorld(
 
     private fun applyLightPalette() {
         val colorful = lightsColorful.value
-        fairyRigs.forEach { rig ->
-            rig.baseColor = if (colorful) rig.colorfulColor else rig.warmColor
-            rig.lastDim = -1f
-            rig.bulbMat.setBaseColor(rig.baseColor)
-            rig.haloMat.setBaseColor(rig.baseColor)
+        fairyPaletteMats.forEachIndexed { idx, mat ->
+            val c = if (colorful) FAIRY_PALETTE[idx % FAIRY_PALETTE.size] else Color4(1.0f, 0.85f, 0.48f, 1f)
+            mat.setBaseColor(c)
         }
     }
 
@@ -1668,100 +1971,49 @@ internal class ChristmasWorld(
 
     private fun prepareSpiralFairyLights() {
         val parent = treeFoliage ?: tree
-        val bulbMesh = MeshResource.createSphere(0.0075f)
-        val haloMesh = MeshResource.createSphere(0.026f)
-        val haloTex = loadParticleTexture("glow_halo.png")
-        val wireMat = PhysicallyBasedMaterial.create().apply {
-            setBaseColor(Color4(0.05f, 0.14f, 0.06f, 1f))
-            setRoughness(0.75f)
+        val bulbMesh = MeshResource.createSphere(0.0085f)
+        if (fairyPaletteMats.isEmpty()) {
+            for (c in FAIRY_PALETTE) {
+                fairyPaletteMats.add(UnlitMaterial.create().apply { setBaseColor(c) })
+            }
         }
         val rng = Random(2026)
-        val count = 56
-        val turns = 4.5f
-        val positions = ArrayList<Vector3>(count)
+        val count = 48
+        val turns = 5.0f
         for (i in 0 until count) {
             val t = i.toFloat() / (count - 1)
             val y = 0.28f + t * 1.28f + (rng.nextFloat() - 0.5f) * 0.025f
             val r = 0.54f * (1f - t * 0.78f) + (rng.nextFloat() - 0.5f) * 0.02f
             val angle = t * turns * 2f * PI.toFloat()
             val pos = Vector3(r * cos(angle), y, r * sin(angle))
-            positions.add(pos)
-
-            val scale = 0.85f + rng.nextFloat() * 0.35f // 0.85x..1.20x
-            val tempRoll = rng.nextFloat()
-            val warmColor = when {
-                tempRoll < 0.45f -> Color4(1.0f, 0.92f, 0.78f, 1f)
-                tempRoll < 0.85f -> Color4(1.0f, 0.80f, 0.42f, 1f)
-                else -> Color4(1.0f, 0.68f, 0.28f, 1f)
-            }
-            // Classic multicolor string-light palette: red, orange, yellow, green, cyan, blue, purple, pink
-            val colorfulColor = FAIRY_PALETTE[i % FAIRY_PALETTE.size]
-            val baseColor = colorfulColor
-
-            val bulbMat = UnlitMaterial.create().apply {
-                setBaseColor(baseColor)
-            }
+            val scale = 0.88f + rng.nextFloat() * 0.28f
+            val sharedMat = fairyPaletteMats[i % fairyPaletteMats.size]
             val bulb = Entity()
             place(bulb, pos, scale = Vector3(scale, scale, scale))
-            bulb.components.set(ModelComponent(bulbMesh, bulbMat))
+            bulb.components.set(ModelComponent(bulbMesh, sharedMat))
             bulb.enabled = false
             parent.addChild(bulb)
-
-            val haloMat = UnlitMaterial.create().apply {
-                setBlendingMode(BlendingMode.ADD)
-                setDepthWrite(false)
-                setBaseColor(baseColor)
-                setOpacity(0.28f)
-                haloTex?.let(::setBaseColorTexture)
-            }
-            val halo = Entity()
-            place(halo, pos, scale = Vector3(scale, scale, scale))
-            halo.components.set(ModelComponent(haloMesh, haloMat))
-            halo.enabled = false
-            parent.addChild(halo)
 
             fairyRigs.add(
                 FairyBulbRig(
                     bulb = bulb,
-                    bulbMat = bulbMat,
-                    halo = halo,
-                    haloMat = haloMat,
+                    bulbMat = sharedMat,
                     baseScale = scale,
-                    baseColor = baseColor,
-                    warmColor = warmColor,
-                    colorfulColor = colorfulColor,
+                    baseColor = FAIRY_PALETTE[i % FAIRY_PALETTE.size],
+                    warmColor = Color4(1.0f, 0.85f, 0.48f, 1f),
+                    colorfulColor = FAIRY_PALETTE[i % FAIRY_PALETTE.size],
                     phase = rng.nextFloat() * 2f * PI.toFloat(),
-                    speed = 2.2f + rng.nextFloat() * 2.4f,
+                    speed = 2.2f + rng.nextFloat() * 2.0f,
                 ),
             )
-
-            if (i > 0) {
-                val prev = positions[i - 1]
-                fairyWireSpans.add(listOf(addWireSegment(parent, prev, pos, wireMat)))
-            }
         }
-        listOf(0.55f, 1.05f, 1.48f).forEachIndexed { idx, y ->
-            val a = idx * 2.1f
-            val rad = 0.42f - idx * 0.11f
-            val pl = Entity()
-            place(pl, Vector3(rad * cos(a), y, rad * sin(a)))
-            pl.components.set(PointLightComponent(Color4(1.0f, 0.82f, 0.42f, 1f), 220f, 1.4f))
-            pl.enabled = false
-            parent.addChild(pl)
-            fairyPointLights.add(pl)
-        }
-        // 2 warm-orange ambient point lights on lower/mid tree to cast warm glow onto gifts, tray & snowman
-        listOf(
-            Vector3(-0.34f, 0.56f, 0.38f),
-            Vector3(0.40f, 0.72f, 0.30f),
-        ).forEach { pos ->
-            val amb = Entity()
-            place(amb, pos)
-            amb.components.set(PointLightComponent(Color4(1.0f, 0.68f, 0.32f, 1f), 0f, 2.8f))
-            amb.enabled = false
-            parent.addChild(amb)
-            treeAmbientLights.add(amb)
-        }
+        // Single warm tree ambient light (keeps dynamic lighting fast on mobile GPU)
+        val amb = Entity()
+        place(amb, Vector3(0f, 0.85f, 0.45f))
+        amb.components.set(PointLightComponent(Color4(1.0f, 0.72f, 0.36f, 1f), 0f, 3.0f))
+        amb.enabled = false
+        parent.addChild(amb)
+        treeAmbientLights.add(amb)
     }
 
     private fun spawnCameraTracker() {
@@ -2217,14 +2469,185 @@ internal class ChristmasWorld(
         }
     }
 
+    private fun pickFreeRoamWaypoint(): Pair<Float, Float> {
+        repeat(18) {
+            val x = -1.65f + Random.nextFloat() * 3.15f
+            val z = -1.35f + Random.nextFloat() * 2.80f
+            val dTree = sqrt(x * x + z * z)
+            val dSnow = sqrt((x - SNOWMAN_POSITION.x) * (x - SNOWMAN_POSITION.x) + (z - SNOWMAN_POSITION.z) * (z - SNOWMAN_POSITION.z))
+            if (dTree in 1.18f..1.85f && dSnow > 0.72f) {
+                return x to z
+            }
+        }
+        return -1.35f to 0.75f
+    }
+
+    private fun spawnWonderlandCast() {
+        scope.launch {
+            val showGiftsNow = showcaseMode || magicStage.value >= 3
+            val showCastNow = showcaseMode || magicStage.value >= 4
+            val showDomeNow = showcaseMode || nightTownMode.value
+
+            // 0. 360° Night Christmas Town sky dome (Act 5)
+            loadModel(NIGHT_TOWN_DOME_ASSET)?.let { dome ->
+                place(dome, Vector3.ZERO)
+                dome.enabled = showDomeNow
+                sceneStage.addChild(dome)
+                nightTownDome = dome
+            }
+
+            // 1. Sculpted crimson velvet tree skirt + luxury 5-box gift clusters (Act 3)
+            loadModel(TREE_SKIRT_ASSET)?.let { skirt ->
+                place(skirt, Vector3(0f, 0.002f, 0f), scale = Vector3(1.12f, 1.12f, 1.12f))
+                skirt.enabled = showGiftsNow
+                sceneStage.addChild(skirt)
+                treeSkirtEntity = skirt
+            }
+            loadModel(GIFT_CLUSTER_ASSET)?.let { clusterFront ->
+                place(clusterFront, Vector3(0.44f, 0f, 0.34f), EulerAngles(yaw = -28f), Vector3(0.80f, 0.80f, 0.80f))
+                clusterFront.enabled = showGiftsNow
+                sceneStage.addChild(clusterFront)
+                giftClusterEntities.add(clusterFront)
+            }
+
+            // 2. Single-mesh circular train track + Toy Train (Act 4)
+            loadModel(TRAIN_TRACK_ASSET)?.let { track ->
+                place(track, Vector3.ZERO)
+                track.enabled = showCastNow
+                sceneStage.addChild(track)
+                trainTrackEntity = track
+            }
+            loadModel(TOY_TRAIN_ASSET)?.let { trModel ->
+                val trainHolder = Entity()
+                trainHolder.addChild(trModel)
+                place(trainHolder, Vector3(0.90f, 0.010f, 0f))
+                trainHolder.enabled = showCastNow
+                sceneStage.addChild(trainHolder)
+                toyTrainEntity = trainHolder
+            }
+
+            // 3. Articulated Free-roaming Reindeer, Elf & Gingerbread Runner (1 each for smooth 90Hz GPU budget)
+            val deerSpecs = listOf(
+                Triple(-1.42f to 0.45f, 0.54f, 0.0f to 0.95f),
+            )
+            for ((startXZ, spd, phScale) in deerSpecs) {
+                loadModel(REINDEER_ASSET)?.let { dModel ->
+                    val holder = Entity()
+                    holder.addChild(dModel)
+                    val wp = pickFreeRoamWaypoint()
+                    place(holder, Vector3(startXZ.first, 0f, startXZ.second), scale = Vector3(phScale.second, phScale.second, phScale.second))
+                    holder.enabled = showCastNow
+                    sceneStage.addChild(holder)
+                    if (showCastNow) playLoopedAnimation(holder, dModel, "reindeer")
+                    reindeerRigs.add(
+                        ReindeerRig(
+                            root = holder,
+                            model = dModel,
+                            body = holder.findEntity("Reindeer_Body"),
+                            head = holder.findEntity("Reindeer_Head"),
+                            legFL = holder.findEntity("Reindeer_Leg_FL"),
+                            legFR = holder.findEntity("Reindeer_Leg_FR"),
+                            legBL = holder.findEntity("Reindeer_Leg_BL"),
+                            legBR = holder.findEntity("Reindeer_Leg_BR"),
+                            posX = startXZ.first,
+                            posZ = startXZ.second,
+                            targetX = wp.first,
+                            targetZ = wp.second,
+                            yawDeg = 0f,
+                            pauseSec = 0f,
+                            moveSpeed = spd,
+                            phase = phScale.first,
+                            scale = phScale.second,
+                        ),
+                    )
+                }
+            }
+
+            val elfSpecs = listOf(
+                Triple(-0.85f to 1.10f, 0.62f, 0.8f to 0.96f),
+            )
+            for ((startXZ, spd, phScale) in elfSpecs) {
+                loadModel(ELF_ASSET)?.let { eModel ->
+                    val holder = Entity()
+                    holder.addChild(eModel)
+                    val wp = pickFreeRoamWaypoint()
+                    place(holder, Vector3(startXZ.first, 0f, startXZ.second), scale = Vector3(phScale.second, phScale.second, phScale.second))
+                    holder.enabled = showCastNow
+                    sceneStage.addChild(holder)
+                    if (showCastNow) playLoopedAnimation(holder, eModel, "elf")
+                    elfRigs.add(
+                        ElfRig(
+                            root = holder,
+                            model = eModel,
+                            torso = holder.findEntity("Elf_Torso"),
+                            head = holder.findEntity("Elf_Head"),
+                            armL = null,
+                            armR = null,
+                            legL = holder.findEntity("Elf_Leg_L"),
+                            legR = holder.findEntity("Elf_Leg_R"),
+                            posX = startXZ.first,
+                            posZ = startXZ.second,
+                            targetX = wp.first,
+                            targetZ = wp.second,
+                            yawDeg = 0f,
+                            pauseSec = 0f,
+                            moveSpeed = spd,
+                            phase = phScale.first,
+                            scale = phScale.second,
+                        ),
+                    )
+                }
+            }
+
+            val gingerSpecs = listOf(
+                Triple(0.15f to -1.28f, 0.65f, 1.9f to 0.92f),
+            )
+            for ((startXZ, spd, phScale) in gingerSpecs) {
+                loadModel(GINGERBREAD_RUNNER_ASSET)?.let { gModel ->
+                    val holder = Entity()
+                    holder.addChild(gModel)
+                    val wp = pickFreeRoamWaypoint()
+                    place(holder, Vector3(startXZ.first, 0f, startXZ.second), scale = Vector3(phScale.second, phScale.second, phScale.second))
+                    holder.enabled = showCastNow
+                    sceneStage.addChild(holder)
+                    if (showCastNow) playLoopedAnimation(holder, gModel, "gingerbread")
+                    gingerbreadRigs.add(
+                        ElfRig(
+                            root = holder,
+                            model = gModel,
+                            torso = holder.findEntity("Ginger_Torso"),
+                            head = null,
+                            armL = holder.findEntity("Ginger_Arm_L"),
+                            armR = holder.findEntity("Ginger_Arm_R"),
+                            legL = holder.findEntity("Ginger_Leg_L"),
+                            legR = holder.findEntity("Ginger_Leg_R"),
+                            posX = startXZ.first,
+                            posZ = startXZ.second,
+                            targetX = wp.first,
+                            targetZ = wp.second,
+                            yawDeg = 0f,
+                            pauseSec = 0f,
+                            moveSpeed = spd,
+                            phase = phScale.first,
+                            scale = phScale.second,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun startMusicBoxLoop() {
         scope.launch {
+            var animT = 0f
             var lastNs = System.nanoTime()
             var lastGoboOpacity = -1f
+            val omega = (2.0 * PI / 4.2).toFloat()
             while (isActive) {
                 val now = System.nanoTime()
                 val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNs = now
+                animT += dt
                 val targetSpeed = if (musicBoxRunning.value) 12f else 0f
                 val accel = 18f * dt
                 if (treeYawSpeed < targetSpeed) {
@@ -2246,16 +2669,203 @@ internal class ChristmasWorld(
                     lastGoboOpacity = targetGoboOpacity
                     floorGoboMat?.setOpacity(targetGoboOpacity)
                 }
-                delay(if (treeYawSpeed <= 0.02f && !musicBoxRunning.value && !lightsInstalled.value) 120L else 16L)
+                if (miracleCardEntity.enabled && !miracleActive.value) {
+                    val bobY = 1.32f + 0.020f * sin(animT * 1.8f)
+                    miracleCardEntity.components.get<TransformComponent>()?.setPosition(Vector3(0f, bobY, 1.38f))
+                }
+                if (lightsInstalled.value && fairyColorGroups.isNotEmpty()) {
+                    val step = (animT / 0.42f).toInt() % 6
+                    fairyColorGroups.forEachIndexed { idx, grp ->
+                        val lit = when (step) {
+                            0 -> idx != 3
+                            1 -> idx == 0 || idx == 2
+                            2 -> idx != 1
+                            3 -> idx == 1 || idx == 3
+                            4 -> idx != 2
+                            else -> idx != 0
+                        }
+                        grp.enabled = lit
+                    }
+                }
+
+                // Snowman gentle breathing (works for both rigged & cohesive AI-sculpted snowman)
+                if (!actionMutex.isLocked) {
+                    if (snowmanTorso != null || snowmanHead != null) {
+                        setJointDelta("Body", pitch = 1.6f * sin(animT * omega), roll = 2.4f * sin(animT * omega * 0.5f))
+                        setJointDelta("Head", pitch = 1.8f * sin(animT * omega * 0.85f), yaw = 3.5f * sin(animT * omega * 0.45f))
+                        setJointDelta("Arm_L", pitch = -3f * sin(animT * omega * 0.7f), roll = 4.5f * sin(animT * omega * 0.7f))
+                        setJointDelta("Arm_R", pitch = 3f * sin(animT * omega * 0.7f), roll = -4.5f * sin(animT * omega * 0.7f))
+                    } else {
+                        val swayAmp = if (musicBoxRunning.value) 3.8f else 1.5f
+                        val bobY = if (musicBoxRunning.value) 0.012f * kotlin.math.abs(sin(animT * 2.4f)) else 0f
+                        snowman.components.get<TransformComponent>()?.apply {
+                            setPosition(Vector3(SNOWMAN_POSITION.x, SNOWMAN_POSITION.y + bobY, SNOWMAN_POSITION.z))
+                            eulerAngles = EulerAngles(
+                                pitch = 1.2f * sin(animT * omega),
+                                yaw = SNOWMAN_YAW,
+                                roll = swayAmp * sin(animT * omega * 0.75f),
+                            )
+                        }
+                    }
+                }
+
+                // Ornament & Bell pendulum sway (zero extra coroutines!)
+                if (ornamentRigs.isNotEmpty()) {
+                    val spinDrive = (treeYawSpeed / 12f).coerceIn(0f, 1.3f)
+                    for (rig in ornamentRigs) {
+                        val isBell = rig.kind == "bells"
+                        val freq = if (isBell) 4.6f else 3.2f
+                        val baseAmp = if (isBell) 2.2f else 1.0f
+                        val activeAmp = if (isBell) 11.5f else 5.5f
+                        val amp = baseAmp + activeAmp * spinDrive
+                        val swayRoll = amp * sin(animT * freq + rig.phaseOffset)
+                        val swayPitch = (amp * 0.42f) * cos(animT * (freq * 0.8f) + rig.phaseOffset)
+                        rig.entity.components.get<TransformComponent>()?.eulerAngles = EulerAngles(
+                            pitch = swayPitch,
+                            yaw = rig.baseYaw,
+                            roll = swayRoll,
+                        )
+                    }
+                }
+
+                // Free-roaming steering helper (waypoint + tree/snowman repulsion)
+                fun stepRoam(
+                    curX: Float,
+                    curZ: Float,
+                    tgtX: Float,
+                    tgtZ: Float,
+                    curYaw: Float,
+                    pause: Float,
+                    spd: Float,
+                ): FloatArray {
+                    if (pause > 0f) {
+                        return floatArrayOf(curX, curZ, tgtX, tgtZ, curYaw, (pause - dt).coerceAtLeast(0f), 0f)
+                    }
+                    var dx = tgtX - curX
+                    var dz = tgtZ - curZ
+                    val dist = sqrt(dx * dx + dz * dz)
+                    if (dist < 0.18f) {
+                        val nw = pickFreeRoamWaypoint()
+                        return floatArrayOf(curX, curZ, nw.first, nw.second, curYaw, 0.25f + Random.nextFloat() * 0.65f, 0f)
+                    }
+                    dx /= dist
+                    dz /= dist
+                    val dTree = sqrt(curX * curX + curZ * curZ).coerceAtLeast(0.01f)
+                    if (dTree < 1.15f) {
+                        val push = (1.15f - dTree) * 3.0f
+                        dx += (curX / dTree) * push
+                        dz += (curZ / dTree) * push
+                    }
+                    val sx = curX - SNOWMAN_POSITION.x
+                    val sz = curZ - SNOWMAN_POSITION.z
+                    val dSnow = sqrt(sx * sx + sz * sz).coerceAtLeast(0.01f)
+                    if (dSnow < 0.72f) {
+                        val push = (0.72f - dSnow) * 3.2f
+                        dx += (sx / dSnow) * push
+                        dz += (sz / dSnow) * push
+                    }
+                    val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001f)
+                    dx /= len
+                    dz /= len
+                    val nx = (curX + dx * spd * dt).coerceIn(-1.75f, 1.55f)
+                    val nz = (curZ + dz * spd * dt).coerceIn(-1.45f, 1.55f)
+                    val desiredYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                    val diff = (desiredYaw - curYaw + 540f) % 360f - 180f
+                    val newYaw = curYaw + diff * (8f * dt).coerceAtMost(1f)
+                    return floatArrayOf(nx, nz, tgtX, tgtZ, newYaw, 0f, 1f)
+                }
+
+                if (magicStage.value >= 4 || showcaseMode) {
+                    toyTrainEntity?.let { train ->
+                        val ang = animT * 0.56f
+                        val tx = 0.90f * cos(ang)
+                        val tz = 0.90f * sin(ang)
+                        val tangentYaw = Math.toDegrees(atan2(-sin(ang).toDouble(), cos(ang).toDouble())).toFloat() + 180f
+                        val chugY = 0.010f + 0.003f * kotlin.math.abs(sin(animT * 11f))
+                        place(train, Vector3(tx, chugY, tz), EulerAngles(yaw = tangentYaw), Vector3(1.05f, 1.05f, 1.05f))
+                    }
+
+                    for (deer in reindeerRigs) {
+                        val s = stepRoam(deer.posX, deer.posZ, deer.targetX, deer.targetZ, deer.yawDeg, deer.pauseSec, deer.moveSpeed)
+                        deer.posX = s[0]; deer.posZ = s[1]; deer.targetX = s[2]; deer.targetZ = s[3]; deer.yawDeg = s[4]; deer.pauseSec = s[5]
+                        place(deer.root, Vector3(deer.posX, 0f, deer.posZ), EulerAngles(yaw = deer.yawDeg), Vector3(deer.scale, deer.scale, deer.scale))
+                    }
+
+                    for (elf in elfRigs) {
+                        val s = stepRoam(elf.posX, elf.posZ, elf.targetX, elf.targetZ, elf.yawDeg, elf.pauseSec, elf.moveSpeed)
+                        elf.posX = s[0]; elf.posZ = s[1]; elf.targetX = s[2]; elf.targetZ = s[3]; elf.yawDeg = s[4]; elf.pauseSec = s[5]
+                        place(elf.root, Vector3(elf.posX, 0f, elf.posZ), EulerAngles(yaw = elf.yawDeg), Vector3(elf.scale, elf.scale, elf.scale))
+                    }
+
+                    for (ginger in gingerbreadRigs) {
+                        val s = stepRoam(ginger.posX, ginger.posZ, ginger.targetX, ginger.targetZ, ginger.yawDeg, ginger.pauseSec, ginger.moveSpeed)
+                        ginger.posX = s[0]; ginger.posZ = s[1]; ginger.targetX = s[2]; ginger.targetZ = s[3]; ginger.yawDeg = s[4]; ginger.pauseSec = s[5]
+                        place(ginger.root, Vector3(ginger.posX, 0f, ginger.posZ), EulerAngles(yaw = ginger.yawDeg), Vector3(ginger.scale, ginger.scale, ginger.scale))
+                    }
+                }
+
+                delay(16)
             }
         }
     }
 
     // ---- private: ambient FX (pure dual-layer snow, no clouds, no ground accumulation) ----
+    private fun spawnHandMagicTrails() {
+        fun makeTrail(colorA: Color4, colorB: Color4): Entity {
+            val trail = Entity()
+            trail.components.set(
+                ParticleComponent().apply {
+                    isEmitting = false
+                    isLoop = true
+                    emitterShape = ParticleEmitterShape(
+                        type = ParticleEmitterShapeType.BOX,
+                        size = Vector3(0.008f, 0.008f, 0.008f),
+                        emissionLocation = ParticleEmissionLocation.SURFACE,
+                        vertexCount = Int3(1, 1, 1),
+                        emissionSpace = ParticleEmissionSpace.WORLD,
+                        emissionDirection = Vector3(0f, 0.08f, 0f),
+                        radialSpan = 360f,
+                        torusInnerRadius = 0f,
+                    )
+                    birthRateFull = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 55f, 70f)
+                    mainSimulation.apply {
+                        startColor = ParticleColorVaryingProperty(
+                            ParticleVaryingPropertyType.RANDOM,
+                            colorA,
+                            colorB,
+                        )
+                        startSize = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.010f, 0.018f)
+                        startSpeed = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.005f, 0.025f)
+                        lifetime = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.60f, 0.90f)
+                        isMotionEnabled = true
+                        acceleration = Vector3(0f, -0.015f, 0f)
+                        material.apply {
+                            materialType = ParticleMaterialType.DEFAULT_UNLIT
+                            blendingMode = ParticleBlendingMode.ADDITIVE
+                            loadParticleTexture("stardust_gold.png")?.let { baseColorMap = it }
+                        }
+                    }
+                },
+            )
+            root.addChild(trail)
+            return trail
+        }
+        leftTipOrb = null
+        leftHandTrail = makeTrail(
+            Color4(0.68f, 0.92f, 1.0f, 0.95f),
+            Color4(1.0f, 1.0f, 1.0f, 0.95f),
+        )
+        rightTipOrb = null
+        rightHandTrail = makeTrail(
+            Color4(1.0f, 0.84f, 0.35f, 0.95f),
+            Color4(1.0f, 0.98f, 0.82f, 0.95f),
+        )
+    }
+
     private fun spawnSnow() {
         val near = Entity()
         near.components.get<TransformComponent>()?.apply {
-            setPosition(Vector3(0f, 2.75f, -1.85f))
+            setPosition(Vector3(0f, 2.75f, -1.65f))
         }
         near.components.set(
             ParticleComponent().apply {
@@ -2263,20 +2873,20 @@ internal class ChristmasWorld(
                 isLoop = true
                 emitterShape = ParticleEmitterShape(
                     type = ParticleEmitterShapeType.BOX,
-                    size = Vector3(3.6f, 0.25f, 3.2f),
+                    size = Vector3(3.8f, 0.25f, 3.4f),
                     emissionLocation = ParticleEmissionLocation.SURFACE,
-                    vertexCount = Int3(6, 1, 6),
+                    vertexCount = Int3(5, 1, 5),
                     emissionSpace = ParticleEmissionSpace.WORLD,
                     emissionDirection = Vector3(0f, -1f, 0f),
                     radialSpan = 360f,
                     torusInnerRadius = 0f,
                 )
-                birthRateFull = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 28f, 38f)
+                birthRateFull = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 10f, 14f)
                 mainSimulation.apply {
-                    startColor = ParticleColorVaryingProperty(ParticleVaryingPropertyType.CONSTANT, Color4(1f, 1f, 1f, 0.95f))
-                    startSize = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.016f, 0.030f)
-                    startSpeed = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.22f, 0.42f)
-                    lifetime = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 2.6f, 3.5f)
+                    startColor = ParticleColorVaryingProperty(ParticleVaryingPropertyType.CONSTANT, Color4(1f, 1f, 1f, 0.92f))
+                    startSize = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.016f, 0.028f)
+                    startSpeed = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.22f, 0.38f)
+                    lifetime = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 2.4f, 3.2f)
                     isMotionEnabled = true
                     acceleration = Vector3(0.04f, -0.14f, 0.015f)
                     material.apply {
@@ -2289,43 +2899,6 @@ internal class ChristmasWorld(
         )
         root.addChild(near)
         snowEmitter = near
-
-        val far = Entity()
-        far.components.get<TransformComponent>()?.apply {
-            setPosition(Vector3(0f, 3.0f, -2.15f))
-        }
-        far.components.set(
-            ParticleComponent().apply {
-                isEmitting = weatherEnabled.value
-                isLoop = true
-                emitterShape = ParticleEmitterShape(
-                    type = ParticleEmitterShapeType.BOX,
-                    size = Vector3(4.2f, 0.25f, 3.6f),
-                    emissionLocation = ParticleEmissionLocation.SURFACE,
-                    vertexCount = Int3(5, 1, 5),
-                    emissionSpace = ParticleEmissionSpace.WORLD,
-                    emissionDirection = Vector3(0f, -1f, 0f),
-                    radialSpan = 360f,
-                    torusInnerRadius = 0f,
-                )
-                birthRateFull = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 10f, 15f)
-                mainSimulation.apply {
-                    startColor = ParticleColorVaryingProperty(ParticleVaryingPropertyType.CONSTANT, Color4(0.96f, 0.98f, 1f, 0.78f))
-                    startSize = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.020f, 0.036f)
-                    startSpeed = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 0.16f, 0.30f)
-                    lifetime = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 3.0f, 3.8f)
-                    isMotionEnabled = true
-                    acceleration = Vector3(-0.03f, -0.10f, 0.01f)
-                    material.apply {
-                        materialType = ParticleMaterialType.DEFAULT_UNLIT
-                        blendingMode = ParticleBlendingMode.ALPHA
-                        loadParticleTexture("snowflake_soft.png")?.let { baseColorMap = it }
-                    }
-                }
-            },
-        )
-        root.addChild(far)
-        snowFarEmitter = far
     }
 
     private fun spawnMiracleStardust() {
@@ -2347,7 +2920,7 @@ internal class ChristmasWorld(
                     radialSpan = 360f,
                     torusInnerRadius = 0f,
                 )
-                birthRateFull = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 18f, 26f)
+                birthRateFull = ParticleFloatVaryingProperty(ParticleVaryingPropertyType.RANDOM, 10f, 14f)
                 mainSimulation.apply {
                     startColor = ParticleColorVaryingProperty(
                         ParticleVaryingPropertyType.RANDOM,
@@ -2681,7 +3254,7 @@ internal class ChristmasWorld(
         val barVisual = Entity()
         barVisual.components.set(ModelComponent(barMesh, barMat))
         panelDragBar.addChild(barVisual)
-        place(panelDragBar, Vector3(0f, -0.44f, 0.005f))
+        place(panelDragBar, Vector3(0f, -0.15f, 0.005f))
         panelDragBar.components.set(
             CollisionComponent(
                 collisionShape = listOf(ShapeResource.createBox(Vector3(0.22f, 0.055f, 0.055f))),
@@ -2700,7 +3273,7 @@ internal class ChristmasWorld(
         val closeVisual = Entity()
         closeVisual.components.set(ModelComponent(MeshResource.createSphere(0.009f), closeMat))
         panelCloseBtn.addChild(closeVisual)
-        place(panelCloseBtn, Vector3(-0.13f, -0.44f, 0.005f))
+        place(panelCloseBtn, Vector3(-0.13f, -0.15f, 0.005f))
         panelCloseBtn.components.set(
             CollisionComponent(
                 collisionShape = listOf(ShapeResource.createBox(Vector3(0.055f, 0.055f, 0.055f))),
@@ -2798,6 +3371,11 @@ internal class ChristmasWorld(
         scope.launch {
             var prevLeft: Vector3? = null
             var prevRight: Vector3? = null
+            var leftStartPos: Vector3? = null
+            var rightStartPos: Vector3? = null
+            var leftLastDirX = 0f
+            var rightLastDirX = 0f
+            val loopStartMs = System.currentTimeMillis()
             var lastNs = System.nanoTime()
             while (isActive) {
                 val nowNs = System.nanoTime()
@@ -2812,39 +3390,75 @@ internal class ChristmasWorld(
                     ?.takeIf { it > 0.2f } ?: 1.35f
                 val nowMs = System.currentTimeMillis()
 
-                fun processHand(pos: Vector3?, prev: Vector3?, trail: Entity?, orb: Entity?): Vector3? {
+                fun processHand(pos: Vector3?, prev: Vector3?, trail: Entity?, orb: Entity?, isLeft: Boolean): Vector3? {
                     if (pos == null || (pos.x == 0f && pos.y == 0f && pos.z == 0f)) {
                         trail?.components?.get<ParticleComponent>()?.isEmitting = false
                         orb?.enabled = false
+                        if (isLeft) { leftStartPos = null; leftLastDirX = 0f } else { rightStartPos = null; rightLastDirX = 0f }
                         return null
                     }
                     orb?.enabled = true
                     orb?.components?.get<TransformComponent>()?.setPosition(pos)
                     trail?.components?.get<TransformComponent>()?.setPosition(pos)
-                    val p = prev ?: return pos
+                    val p = prev ?: run {
+                        if (isLeft) leftStartPos = pos else rightStartPos = pos
+                        return pos
+                    }
                     val dx = pos.x - p.x
                     val dy = pos.y - p.y
                     val dz = pos.z - p.z
-                    val speed = sqrt(dx * dx + dy * dy + dz * dz) / dt
-                    trail?.components?.get<ParticleComponent>()?.isEmitting = speed > 0.06f
+                    val stepDist = sqrt(dx * dx + dy * dy + dz * dz)
+                    if (stepDist > 0.30f) {
+                        if (isLeft) { leftStartPos = pos; leftLastDirX = 0f } else { rightStartPos = pos; rightLastDirX = 0f }
+                        return pos
+                    }
+                    val speed = stepDist / dt
+                    trail?.components?.get<ParticleComponent>()?.isEmitting = speed > 0.035f
 
+                    val lastDirX = if (isLeft) leftLastDirX else rightLastDirX
+                    val reversed = (dx * lastDirX) < -0.002f
+                    if (speed < 0.75f || reversed) {
+                        if (isLeft) { leftStartPos = pos; leftLastDirX = dx } else { rightStartPos = pos; rightLastDirX = dx }
+                    } else if (isLeft) {
+                        if (leftStartPos == null) leftStartPos = pos
+                        leftLastDirX = dx
+                    } else {
+                        if (rightStartPos == null) rightStartPos = pos
+                        rightLastDirX = dx
+                    }
+
+                    val anchor = (if (isLeft) leftStartPos else rightStartPos) ?: pos
+                    val netDx = pos.x - anchor.x
+                    val netDy = pos.y - anchor.y
                     val vx = dx / dt
                     val vy = dy / dt
-                    if (kotlin.math.abs(vx) > 1.25f && nowMs - lastHandShakeMs > 1800L) {
-                        lastHandShakeMs = nowMs
-                        triggerWaveShakeTree(vx)
-                    }
-                    if (pos.y > camY + 0.18f && vy > 0.40f && nowMs - lastHandSnowMs > 4000L) {
-                        lastHandSnowMs = nowMs
-                        triggerRaiseHandSnowMagic()
+                    if (nowMs - loopStartMs >= 3500L) {
+                        val isSkyWave = pos.y > camY + 0.28f &&
+                            ((vy > 0.70f && netDy >= 0.32f) || (kotlin.math.abs(vx) > 1.50f && kotlin.math.abs(netDx) >= 0.45f))
+                        val isSideWave = kotlin.math.abs(vx) > 1.85f && kotlin.math.abs(netDx) >= 0.52f
+                        if ((isSkyWave || isSideWave) && magicStage.value < 5 && nowMs - lastHandShakeMs > 3200L) {
+                            lastHandShakeMs = nowMs
+                            leftStartPos = pos; rightStartPos = null
+                            advanceMagicStage()
+                            Log.i(TAG, "Wave triggered stage=${magicStage.value} netDx=$netDx netDy=$netDy vx=$vx vy=$vy")
+                        } else if (isSkyWave && magicStage.value >= 5 && nowMs - lastSkyWaveMs > 3200L) {
+                            lastSkyWaveMs = nowMs
+                            leftStartPos = pos; rightStartPos = null
+                            toggleNightTownMode()
+                            Log.i(TAG, "Sky wave toggled nightTown=${nightTownMode.value} netDx=$netDx netDy=$netDy")
+                        } else if (isSideWave && nowMs - lastHandShakeMs > 3200L) {
+                            lastHandShakeMs = nowMs
+                            leftStartPos = pos; rightStartPos = null
+                            triggerWaveShakeTree(vx)
+                        }
                     }
                     return pos
                 }
 
                 val leftTip = data?.left?.joint(HandJoint.Index.INDEX_TIP)?.position
                 val rightTip = data?.right?.joint(HandJoint.Index.INDEX_TIP)?.position
-                prevLeft = processHand(leftTip, prevLeft, leftHandTrail, leftTipOrb)
-                prevRight = processHand(rightTip, prevRight, rightHandTrail, rightTipOrb)
+                prevLeft = processHand(leftTip, prevLeft, leftHandTrail, leftTipOrb, true)
+                prevRight = processHand(rightTip, prevRight, rightHandTrail, rightTipOrb, false)
 
                 // Direct pinch-grab with right hand & both-hands-pinch to summon panel
                 val leftThumb = data?.left?.joint(HandJoint.Index.THUMB_TIP)?.position
@@ -2864,25 +3478,6 @@ internal class ChristmasWorld(
                     sqrt(dx * dx + dy * dy + dz * dz)
                 } else 1f
                 val isPinching = (data?.rightPinch?.pinchValue ?: 0f) > 0.72f || pinchDist < 0.028f
-
-                val isLeftDoublePinch = (data?.leftPinch?.pinchValue ?: 0f) > 0.60f || leftPinchDist < 0.028f
-                val isRightDoublePinch = (data?.rightPinch?.pinchValue ?: 0f) > 0.60f || pinchDist < 0.028f
-                val bothStrongPinch = !panelVisible && isLeftDoublePinch && isRightDoublePinch && leftTip != null && rightTip != null
-                if (bothStrongPinch) {
-                    bothPinchHoldSec += dt
-                    if (bothPinchHoldSec >= 0.25f &&
-                        !bothPinchLatched &&
-                        nowMs - lastPalmSummonMs > 1800L &&
-                        nowMs - lastPanelCloseMs > 1800L
-                    ) {
-                        lastPalmSummonMs = nowMs
-                        bothPinchLatched = true
-                        summonPanelToFront()
-                    }
-                } else {
-                    bothPinchHoldSec = 0f
-                    bothPinchLatched = false
-                }
                 if (isPinching && rightTip != null) {
                     val localStageTip = Vector3(
                         (rightTip.x - sceneOffset.x) / sceneScale,
@@ -3013,7 +3608,7 @@ internal class ChristmasWorld(
             val p = (elapsed / durationSec).coerceIn(0f, 1f)
             val env = sin(p * PI).toFloat()
             onFrame(p, env)
-            delay(33)
+            delay(50)
         }
     }
 
@@ -3146,7 +3741,7 @@ internal suspend fun buildChristmasWorld(context: Context): ChristmasWorld {
     tree.addChild(musicBoxSwitch)
 
     val snowman = Entity()
-    place(snowman, SNOWMAN_POSITION)
+    place(snowman, SNOWMAN_POSITION, EulerAngles(yaw = SNOWMAN_YAW))
     sceneStage.addChild(snowman)
     loadModel(SNOWMAN_ASSET)?.let(snowman::addChild)
     val snowmanShape = ShapeResource.createBox(Vector3(1.35f, 1.20f, 0.70f))
@@ -3174,6 +3769,7 @@ internal suspend fun buildChristmasWorld(context: Context): ChristmasWorld {
 
     val crate = Entity()
     place(crate, CRATE_POSITION)
+    crate.enabled = false
     sceneStage.addChild(crate)
     loadModel(GIFT_RED_ASSET)?.let(crate::addChild)
     val crateShape = ShapeResource.createBox(Vector3(0.36f, 0.40f, 0.36f))
@@ -3188,6 +3784,7 @@ internal suspend fun buildChristmasWorld(context: Context): ChristmasWorld {
 
     val goldGift = Entity()
     place(goldGift, GOLD_GIFT_POSITION, EulerAngles(yaw = 22f))
+    goldGift.enabled = false
     sceneStage.addChild(goldGift)
     loadModel(GIFT_GOLD_ASSET)?.let(goldGift::addChild)
     goldGift.components.set(
@@ -3199,14 +3796,14 @@ internal suspend fun buildChristmasWorld(context: Context): ChristmasWorld {
     goldGift.components.set(InteractableComponent())
 
     val propsAnchor = Entity()
-    place(propsAnchor, Vector3(-0.32f, 1.18f, -0.68f), EulerAngles(yaw = 14f), Vector3(1.18f, 1.18f, 1.18f))
+    place(propsAnchor, Vector3(-0.20f, 0.92f, -0.78f), EulerAngles(yaw = 10f), Vector3(1.0f, 1.0f, 1.0f))
     root.addChild(propsAnchor)
 
     val bubbleAnchor = Entity()
     place(bubbleAnchor, BUBBLE_POSITION)
     root.addChild(bubbleAnchor)
 
-    val keyLight = buildLighting(root)
+    val (keyLight, treeCoreLight) = buildLighting(root)
     return ChristmasWorld(
         context,
         root,
@@ -3221,6 +3818,7 @@ internal suspend fun buildChristmasWorld(context: Context): ChristmasWorld {
         propsAnchor,
         bubbleAnchor,
         keyLight,
+        treeCoreLight,
     )
 }
 
@@ -3230,27 +3828,16 @@ private suspend fun loadModel(asset: String): Entity? = try {
     null
 }
 
-private fun buildLighting(scene: Entity): Entity {
+private fun buildLighting(scene: Entity): Pair<Entity, Entity> {
     val keyLight = directionalLight(
         scene,
-        EulerAngles(pitch = -38f, yaw = -25f),
-        Color4(1.0f, 0.94f, 0.86f, 1f),
-        1800f,
+        EulerAngles(pitch = -36f, yaw = -24f),
+        Color4(1.0f, 0.92f, 0.82f, 1f),
+        1520f,
     )
-    directionalLight(
-        scene,
-        EulerAngles(pitch = -18f, yaw = 125f),
-        Color4(0.72f, 0.82f, 1.0f, 1f),
-        550f,
-    )
-    pointLight(
-        scene,
-        Vector3(-1.2f, 2.2f, 1.6f),
-        Color4(1.0f, 0.78f, 0.50f, 1f),
-        850f,
-        5.5f,
-    )
-    return keyLight
+    val treeCore = Entity()
+    treeCore.enabled = false
+    return keyLight to treeCore
 }
 
 private fun directionalLight(
@@ -3272,11 +3859,12 @@ private fun pointLight(
     color: Color4,
     intensity: Float,
     radius: Float,
-) {
+): Entity {
     val entity = Entity()
     place(entity, position)
     entity.components.set(PointLightComponent(color, intensity, radius))
     parent.addChild(entity)
+    return entity
 }
 
 private fun place(

@@ -210,15 +210,15 @@ fun HomeStage() {
                 }
             },
         attachments = {
-            AttachmentPanel("props", size = IntSize(760, 820)) {
-                PropsPanel(world)
+            AttachmentPanel("bubble", size = IntSize(680, 150)) {
+                BlessingBubble(world)
             }
         },
         initial = { content, attachments ->
             val created = buildChristmasWorld(context)
             ChristmasWorldHolder.activeWorld.value = created
             content.addEntity(created.root)
-            attachments.entity("props")?.let(created::attachPropsPanel)
+            attachments.entity("bubble")?.let(created::attachBubblePanel)
 
             created.crate.components.set(
                 AccessibilityComponent(label = "圣诞道具箱", value = "道具栏已打开"),
@@ -291,335 +291,83 @@ fun HomeStage() {
 
 @Composable
 private fun PropsPanel(world: ChristmasWorld?) {
-    val open = world?.panelOpen?.value ?: false
     val lightsOn = world?.lightsInstalled?.value ?: false
     val musicOn = world?.musicBoxRunning?.value ?: false
     val weatherOn = world?.weatherEnabled?.value ?: false
-    val status = world?.status?.value ?: "正在准备装饰背包"
-    val blessing = world?.blessing?.value ?: "圣诞快乐！"
-    val actionLabel = world?.actionLabel?.value ?: "待命"
-    val progress = world?.progress?.value ?: 0
-    val total = world?.totalDecorations ?: 5
-    val completed = world?.isCompleted?.value ?: false
-    val wishStars = world?.wishStars?.value ?: List(5) { false }
-    val wishCount = world?.wishCount?.value ?: 0
-    val miracleActive = world?.miracleActive?.value ?: false
-    val directHang = world?.directHangMode?.value ?: true
-    val guideHint = world?.currentGuideHint?.value ?: "注视按钮并捏合手指开始布置圣诞树"
-    val handStatus = world?.handTrackingStatus?.value ?: "手势追踪准备中"
-    val showGestureGuide = remember { androidx.compose.runtime.mutableStateOf(false) }
-    val highlighted = open || (world?.hudHighlightUntilMs?.value ?: 0L) > System.currentTimeMillis()
-    val starBar = wishStars.joinToString(" ") { if (it) "★" else "☆" }
+    val blessing = world?.blessing?.value ?: "欢迎来到圣诞奇幻乐园！🎄"
 
-    Box {
-        if (!open) {
-            Column(
-                modifier = Modifier
-                    .width(500.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(if (highlighted) Color(0xDC261D1B) else Color(0x99201918))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (miracleActive) "🌟 圣诞奇迹时刻进行中！" else "许愿星 $starBar",
-                        color = if (miracleActive || wishCount >= 5) PanelSuccess else PanelAccent,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "$wishCount / 5",
-                        color = PanelText,
-                        fontSize = 17.sp,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = { world?.togglePanel() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("🎒 装饰背包", fontSize = 19.sp)
-                    }
-                    Button(onClick = { world?.toggleFairyLights() }) {
-                        Text(if (lightsOn) "✨ 灯带:开" else "✨ 装灯带", fontSize = 17.sp)
-                    }
-                    Button(onClick = { world?.toggleMusicBox() }) {
-                        Text(if (musicOn) "🔇 关音乐" else "🎵 开音乐", fontSize = 17.sp)
-                    }
-                    Button(onClick = { world?.toggleWeather() }) {
-                        Text(if (weatherOn) "❄️ 下雪" else "☀️ 晴朗", fontSize = 17.sp)
-                    }
-                    Button(onClick = { world?.togglePhotoMode() }) {
-                        Text("📸 定格", fontSize = 17.sp)
-                    }
-                }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xDC201918))
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "🎄 圣诞奇幻乐园",
+                color = PanelAccent,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "⛄ $blessing",
+                color = Color(0xFFFFF3D6),
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            Button(onClick = { world?.hidePanel() }) {
+                Text("✕", fontSize = 15.sp)
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(PanelBackground)
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        }
+
+        val stage = world?.magicStage?.value ?: 0
+        val nightOn = world?.nightTownMode?.value ?: false
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = { world?.advanceMagicStage() },
+                modifier = Modifier.weight(1f),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "🎄 圣诞控制台",
-                        color = PanelAccent,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { showGestureGuide.value = !showGestureGuide.value }) {
-                            Text(if (showGestureGuide.value) "📖 收起" else "📖 说明", fontSize = 15.sp)
-                        }
-                        Button(onClick = { world?.hidePanel() }) {
-                            Text("✕ 关闭", fontSize = 15.sp)
-                        }
-                    }
-                }
-
-                Text(
-                    text = "按住下方细白条可自由拖动面板，关闭后双手同时捏合呼出",
-                    color = Color(0xFFBFA89A),
-                    fontSize = 13.sp,
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xCC352620))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "⛄ 雪人管家（$actionLabel）：$blessing",
-                        color = Color(0xFFFFF3D6),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                Text(
-                    text = "$handStatus  |  👉 $guideHint",
-                    color = PanelSuccess,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-
-                if (showGestureGuide.value) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x88352620))
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text("👌👌 双手同时捏合：呼出 / 重新召唤控制台（仅此一种方式）", color = PanelText, fontSize = 13.sp)
-                        Text("👌 眼控注视 + 捏合：点按钮 / 拆礼盒 / 点雪人互动", color = PanelText, fontSize = 13.sp)
-                        Text("🎁 礼盒可反复拆出各种挂件，控制台也可无限次取出挂件", color = PanelText, fontSize = 13.sp)
-                        Text("🤏 右手直接捏住托盘挂件：拿到眼前细看，放树上松手挂好", color = PanelText, fontSize = 13.sp)
-                        Text("👋 快挥摇树  |  🙌 单手举过头顶上扬：冰晶唤雪", color = PanelText, fontSize = 13.sp)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { world?.toggleFairyLights() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(if (lightsOn) "✨ 关灯带" else "✨ 装彩灯", fontSize = 16.sp)
-                    }
-                    Button(
-                        onClick = { world?.toggleLightColorMode() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(if (world?.lightsColorful?.value != false) "🌈 彩灯" else "🕯️ 暖光", fontSize = 16.sp)
-                    }
-                    Button(
-                        onClick = { world?.toggleMusicBox() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(if (musicOn) "🔇 关音乐" else "🎵 开音乐", fontSize = 16.sp)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { world?.toggleWeather() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(if (weatherOn) "❄️ 下雪:开" else "☀️ 晴朗", fontSize = 16.sp)
-                    }
-                    Button(
-                        onClick = { world?.decorateQuickBatch() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("🎄 一键挂6件", fontSize = 16.sp)
-                    }
-                    Button(
-                        onClick = { world?.let { it.directHangMode.value = !it.directHangMode.value } },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(if (directHang) "直挂模式" else "拖拽模式", fontSize = 16.sp)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { world?.recenterInFrontOfUser() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("📍 移到面前", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.moveScene(-0.25f, 0f, 0f) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("← 左移", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.moveScene(0.25f, 0f, 0f) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("→ 右移", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.resetSceneToCleanState() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("🧹 复位", fontSize = 15.sp)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { world?.moveScene(0f, 0f, 0.30f) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("拉近", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.moveScene(0f, 0f, -0.30f) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("推远", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.scaleScene(0.10f) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("放大", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.scaleScene(-0.10f) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("缩小", fontSize = 15.sp)
-                    }
-                }
-
-                Text(
-                    text = if (miracleActive) "🌟 圣诞奇迹时刻！" else "许愿星：$starBar ($wishCount/5)",
-                    color = if (miracleActive || wishCount >= 5) PanelSuccess else PanelAccent,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DECORATIONS.filter { !it.isGroundItem }.chunked(4).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowItems.forEach { spec ->
-                                Button(
-                                    onClick = { world?.takeDecoration(spec) },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(spec.label, fontSize = 15.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { world?.let { it.unboxGift(it.crate, true) } },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("🎁 拆红盒", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.let { it.unboxGift(it.goldGift, false) } },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("🎁 拆金盒", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.singFunnyJingleBells() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("🎤 雪人唱歌", fontSize = 15.sp)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { world?.greet() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("👋 雪人挥手", fontSize = 15.sp)
-                    }
-                    Button(
-                        onClick = { world?.triggerChristmasMiracle() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("🌟 圣诞奇迹", fontSize = 15.sp)
-                    }
-                }
-                Text(
-                    text = status,
-                    color = Color(0xFFD8CABB),
-                    fontSize = 14.sp,
-                    modifier = Modifier.heightIn(min = 28.dp),
-                )
+                Text(if (stage < 5) "✨ 魔法 $stage/5" else "✨ 满级", fontSize = 15.sp)
+            }
+            Button(
+                onClick = { world?.toggleNightTownMode() },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (nightOn) "🌃 小镇" else "🏠 MR", fontSize = 15.sp)
+            }
+            Button(
+                onClick = { world?.toggleLightColorMode() },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (world?.lightsColorful?.value != false) "🌈 彩灯" else "🕯️ 暖金", fontSize = 15.sp)
+            }
+            Button(
+                onClick = { world?.toggleMusicBox() },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (musicOn) "🔇 关音乐" else "🎵 开音乐", fontSize = 15.sp)
+            }
+            Button(
+                onClick = { world?.toggleWeather() },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (weatherOn) "❄️ 下雪" else "☀️ 晴朗", fontSize = 15.sp)
+            }
+            Button(
+                onClick = { world?.recenterInFrontOfUser() },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("📍 移到面前", fontSize = 15.sp)
             }
         }
     }
@@ -627,42 +375,33 @@ private fun PropsPanel(world: ChristmasWorld?) {
 
 @Composable
 private fun BlessingBubble(world: ChristmasWorld?) {
-    val text = world?.blessing?.value ?: "圣诞快乐！"
-    val action = world?.actionLabel?.value ?: "待命"
-    val tts = world?.ttsStatus?.value ?: "语音准备中"
-    val progress = world?.progress?.value ?: 0
-    val total = world?.totalDecorations ?: DECORATIONS.size
-    val completed = world?.isCompleted?.value ?: false
+    if (world?.showWaveGuide?.value != true) return
     Box(
         modifier = Modifier
-            .width(620.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xF2FFF7E8))
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .width(660.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xB8181622))
+            .padding(horizontal = 26.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = text,
-                color = Color(0xFF5B241C),
+                text = "✨ 挥动手臂 · 开启圣诞魔法",
+                color = Color(0xFFFFE599),
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = buildString {
-                    append("动作：$action")
-                    append("   进度：")
-                    if (completed) append("🎉 完成！") else append("$progress / $total")
-                },
-                color = Color(0xFF8A5A45),
-                fontSize = 22.sp,
+                text = "请大幅度向左右或向天空挥动手臂，触发第一幕奇迹",
+                color = Color(0xFFF5F7FA),
+                fontSize = 21.sp,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = tts,
-                color = Color(0xFF8A5A45),
-                fontSize = 17.sp,
+                text = "（小动作不会误触 · 首次触发后自动隐藏）",
+                color = Color(0xFFB8C4D9),
+                fontSize = 16.sp,
                 textAlign = TextAlign.Center,
             )
         }

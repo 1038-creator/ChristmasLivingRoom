@@ -49,3 +49,6 @@ screenshots/
 *.ap_
 *.dmg
 *.zip
+
+# Local R&D scratch: llama.cpp / sherpa-onnx binaries and extracted AAR (800+ MB)
+_research/
