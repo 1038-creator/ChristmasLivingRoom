@@ -1,5 +1,10 @@
 package com.example.snowmanbutler.pa7c3e91b.content
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +65,25 @@ fun HomeStage() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val worldState = remember { androidx.compose.runtime.mutableStateOf<ChristmasWorld?>(null) }
     val world = worldState.value
+
+    LaunchedEffect(Unit) {
+        val perms = arrayOf(
+            "com.picovr.permission.HAND_TRACKING",
+            "com.picovr.permission.SPATIAL_DATA",
+        )
+        val missing = perms.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            var cur = context
+            while (cur is ContextWrapper && cur !is Activity) {
+                cur = cur.baseContext
+            }
+            (cur as? Activity)?.let { act ->
+                ActivityCompat.requestPermissions(act, missing.toTypedArray(), 1001)
+            }
+        }
+    }
 
     DisposableEffect(world, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -393,7 +417,11 @@ private fun BlessingBubble(world: ChristmasWorld?) {
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "请大幅度向左右或向天空挥动手臂，触发第一幕奇迹",
+                text = if (world?.handPermissionMissing?.value == true) {
+                    "请先在弹窗中允许「手势追踪」权限，授权后挥手即可开启魔法 ✨"
+                } else {
+                    "请大幅度向左右或向天空挥动手臂，触发第一幕奇迹"
+                },
                 color = Color(0xFFF5F7FA),
                 fontSize = 21.sp,
                 textAlign = TextAlign.Center,

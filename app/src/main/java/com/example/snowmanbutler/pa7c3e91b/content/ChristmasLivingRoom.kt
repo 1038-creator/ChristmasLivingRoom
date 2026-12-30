@@ -431,6 +431,7 @@ internal class ChristmasWorld(
     val miracleActive = mutableStateOf(false)
     val photoMode = mutableStateOf(false)
     val handTrackingStatus = mutableStateOf("手势追踪初始化中…")
+    val handPermissionMissing = mutableStateOf(false)
     val hudHighlightUntilMs = mutableStateOf(0L)
 
     private var handProvider: HandTrackingProvider? = null
@@ -3351,23 +3352,37 @@ internal class ChristmasWorld(
     }
 
     private fun startHandTrackingLoop() {
-        try {
-            val provider = HandTrackingProvider()
-            val support = provider.supportState
-            val res = provider.start()
-            handProvider = provider
-            Log.i(TAG, "HandTracking support=$support start=$res state=${provider.state}")
-            handTrackingStatus.value = when (support) {
-                DataProvider.SupportState.SUPPORTED -> "✋ 手势追踪已开启（移动手指可见拖痕）"
-                DataProvider.SupportState.WITHOUT_PERMISSION -> "⚠️ 缺少手势追踪权限（请授权后重启）"
-                DataProvider.SupportState.NOT_IN_FULL_SPACE -> "⚠️ 当前非全空间模式，手势受限"
-                else -> "ℹ️ 手势状态：$support"
+        var handTrackingReady = false
+        var loopStartMs = System.currentTimeMillis()
+
+        fun tryStartHandProvider(): Boolean {
+            return try {
+                val provider = HandTrackingProvider()
+                val support = provider.supportState
+                if (support != DataProvider.SupportState.SUPPORTED) {
+                    handPermissionMissing.value = support == DataProvider.SupportState.WITHOUT_PERMISSION
+                    handTrackingStatus.value = when (support) {
+                        DataProvider.SupportState.WITHOUT_PERMISSION -> "⚠️ 请允许「手势追踪」权限以开启挥手魔法"
+                        DataProvider.SupportState.NOT_IN_FULL_SPACE -> "⚠️ 当前非全空间模式，手势受限"
+                        else -> "ℹ️ 手势状态：$support"
+                    }
+                    false
+                } else {
+                    val res = provider.start()
+                    handProvider = provider
+                    handPermissionMissing.value = false
+                    loopStartMs = System.currentTimeMillis()
+                    Log.i(TAG, "HandTracking support=$support start=$res state=${provider.state}")
+                    handTrackingStatus.value = "✋ 手势追踪已开启（移动手指可见拖痕）"
+                    true
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "HandTrackingProvider init retry: ${t.message}")
+                false
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "HandTrackingProvider unavailable: ${t.message}")
-            handTrackingStatus.value = "⚠️ 手势追踪不可用：${t.message}"
-            return
         }
+
+        handTrackingReady = tryStartHandProvider()
         scope.launch {
             var prevLeft: Vector3? = null
             var prevRight: Vector3? = null
@@ -3375,9 +3390,16 @@ internal class ChristmasWorld(
             var rightStartPos: Vector3? = null
             var leftLastDirX = 0f
             var rightLastDirX = 0f
-            val loopStartMs = System.currentTimeMillis()
             var lastNs = System.nanoTime()
             while (isActive) {
+                if (!handTrackingReady) {
+                    handTrackingReady = tryStartHandProvider()
+                    if (!handTrackingReady) {
+                        delay(800L)
+                        lastNs = System.nanoTime()
+                        continue
+                    }
+                }
                 val nowNs = System.nanoTime()
                 val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.01f, 0.08f)
                 lastNs = nowNs
